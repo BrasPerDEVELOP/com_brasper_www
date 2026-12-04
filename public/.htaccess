@@ -17,6 +17,8 @@ ServerSignature Off
   RewriteRule ^(es|en|br)/?$ $1/index.html [L]
   RewriteRule ^(es|en|br)/faq/?$ $1/faq.html [L]
   RewriteRule ^(es|en|br)/blog/?$ $1/blog.html [L]
+  RewriteRule ^es/mi-regalo/?$ es/mi-regalo.html [L]
+  RewriteRule ^br/meu-presente/?$ br/meu-presente.html [L]
 
   # 2) Archivos/carpetas existentes se sirven directamente (assets, HTML prerenderizado).
   RewriteCond %{REQUEST_FILENAME} -f [OR]
@@ -55,6 +57,9 @@ ErrorDocument 404 /index.html
   # Áreas privadas: nunca deben indexarse aunque devuelvan el HTML de la SPA.
   SetEnvIf Request_URI "^/dashboard" IS_PRIVATE
   Header always set X-Robots-Tag "noindex, nofollow" env=IS_PRIVATE
+  SetEnvIf Request_URI "^/(es/mi-regalo|br/meu-presente)(\.html|/)?$" IS_R15
+  Header always set X-Robots-Tag "noindex, nofollow, noarchive" env=IS_R15
+  Header always set Referrer-Policy "no-referrer" env=IS_R15
 
   # Content-Security-Policy: validar en staging antes de forzar. Se deja en modo
   # Report-Only para no romper GTM/GA/Ads/Meta/Cloudinary/n8n/API en producción.

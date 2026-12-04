@@ -2,11 +2,28 @@
 <html lang="pt-BR">
   <head>
     <meta charset="UTF-8">
+    <meta name="robots" content="index,follow">
     <!-- Preload del banner LCP: elige el idioma antes de cargar el bundle para adelantar la descarga -->
     <script>
       (function () {
         try {
-          var seg = location.pathname.split('/')[1]
+          var base = '/'
+          var path = location.pathname.slice(base.length)
+          if (document.documentElement.hasAttribute('data-r15') || /^(es\/mi-regalo|(?:br|pr)\/meu-presente)(?:\.html|\/)?$/i.test(path)) {
+            document.documentElement.setAttribute('data-r15', '')
+            var referrer = document.querySelector('meta[name="referrer"]') || document.createElement('meta')
+            referrer.name = 'referrer'
+            referrer.content = 'no-referrer'
+            if (!referrer.parentNode) document.head.appendChild(referrer)
+            document.querySelector('meta[name="robots"]').content = 'noindex,nofollow,noarchive'
+            return
+          }
+          var preconnect = document.createElement('link')
+          preconnect.rel = 'preconnect'
+          preconnect.href = 'https://apibras.finzeler.com'
+          preconnect.crossOrigin = 'anonymous'
+          document.head.appendChild(preconnect)
+          var seg = path.split('/')[0]
           var file
           if (seg === 'es' || seg === 'en' || seg === 'br') {
             file = seg === 'br' ? 'pr' : seg
@@ -23,15 +40,25 @@
         } catch (e) {}
       })()
     </script>
-     <!-- Google Tag Manager -->
-     <script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+    <!-- Las invitaciones R$15 contienen un token, por eso nunca cargan analítica. -->
+    <script data-site-analytics>
+      if (!document.documentElement.hasAttribute('data-r15')) {
+        ;(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
       new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
       j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
       'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
-      })(window,document,'script','dataLayer','GTM-MCRM4QMB');</script>
-      <!-- End Google Tag Manager -->
-  
-    <link rel="preconnect" href="https://apibras.finzeler.com" crossorigin>
+        })(window,document,'script','dataLayer','GTM-MCRM4QMB')
+        var analyticsTag = document.createElement('script')
+        analyticsTag.async = true
+        analyticsTag.src = 'https://www.googletagmanager.com/gtag/js?id=G-C19S7JH1FP'
+        document.head.appendChild(analyticsTag)
+        window.dataLayer = window.dataLayer || []
+        window.gtag = function () { window.dataLayer.push(arguments) }
+        window.gtag('js', new Date())
+        window.gtag('config', 'G-C19S7JH1FP')
+      }
+    </script>
+
     <link rel="icon" href="/assets/images/logo/logo.png">
     <link rel="apple-touch-icon" href="/assets/images/logo/icon-192.png">
     <meta name="theme-color" content="#4a52d8">
@@ -41,7 +68,6 @@
       name="description"
       content="A Brasper facilita transferências entre Brasil, Peru e Estados Unidos com atendimento ágil, calculadora online e suporte em vários idiomas."
     >
-    <meta name="robots" content="index,follow">
     <meta property="og:site_name" content="Brasper">
     <meta property="og:type" content="website">
     <meta property="og:title" content="Brasper">
@@ -83,20 +109,6 @@
         }
       ]
     }
-    </script>
-    <!-- Google tag (gtag.js) -->
-    <script
-      async
-      src="https://www.googletagmanager.com/gtag/js?id=G-C19S7JH1FP"
-    ></script>
-    <script>
-      window.dataLayer = window.dataLayer || [];
-      function gtag() {
-        dataLayer.push(arguments);
-      }
-      gtag("js", new Date());
-
-      gtag("config", "G-C19S7JH1FP");
     </script>
   </head>
   <body>

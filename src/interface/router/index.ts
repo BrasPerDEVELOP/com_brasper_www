@@ -12,6 +12,20 @@ import {
 
 const routes: RouteRecordRaw[] = [
   {
+    path: '/:locale(es)/mi-regalo',
+    name: 'r15-es',
+    component: () => import('@/modules/marketing/presentation/bodies/R15RequestView.vue'),
+    props: { campaignLocale: 'es' },
+    meta: { public: true, localized: true, robots: 'noindex,nofollow,noarchive' }
+  },
+  {
+    path: '/:locale(br)/meu-presente',
+    name: 'r15-pt',
+    component: () => import('@/modules/marketing/presentation/bodies/R15RequestView.vue'),
+    props: { campaignLocale: 'pt-BR' },
+    meta: { public: true, localized: true, robots: 'noindex,nofollow,noarchive' }
+  },
+  {
     path: '/edwin-lizarbe',
     name: 'edwin-lizarbe',
     component: () => import('@/modules/home/presentation/bodies/EdwinLizarbeView.vue'),

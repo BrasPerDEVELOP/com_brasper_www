@@ -15,6 +15,7 @@
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { dirname, resolve } from 'node:path'
+import { r15Copy } from '../src/modules/marketing/presentation/bodies/r15Copy'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const DIST = resolve(ROOT, 'dist')
@@ -196,6 +197,23 @@ function inlineCss(base: string): string {
   return base.replace(match[0], `<style>${css}</style>`)
 }
 
+function writeR15Pages(base: string): void {
+  const pages = [
+    { loc: 'es', slug: 'mi-regalo', copy: r15Copy.es },
+    { loc: 'br', slug: 'meu-presente', copy: r15Copy['pt-BR'] }
+  ] as const
+  for (const { loc, slug, copy } of pages) {
+    const html = base
+      .replace(/<html lang="[^"]*">/, `<html lang="${LANG_TAG[loc]}" data-r15>`)
+      .replace('<meta charset="UTF-8">', '<meta charset="UTF-8"><meta name="referrer" content="no-referrer">')
+      .replace(/<meta name="robots" content="[^"]*">/, '<meta name="robots" content="noindex,nofollow,noarchive">')
+      .replace(/<title>[\s\S]*?<\/title>/, `<title>${esc(copy.seoTitle)}</title>`)
+      .replace(/<meta\s+name="description"[\s\S]*?>/, `<meta name="description" content="${esc(copy.intro)}">`)
+      .replace(/<script data-site-analytics>[\s\S]*?<\/script>/, '')
+    writeFileSync(resolve(DIST, loc, `${slug}.html`), html, 'utf8')
+  }
+}
+
 function main(): void {
   const indexPath = resolve(DIST, 'index.html')
   if (!existsSync(indexPath)) {
@@ -219,7 +237,8 @@ function main(): void {
       count += 1
     }
   }
-  console.log(`[prerender] ${count} páginas generadas (${LOCALES.length} idiomas × ${ROUTES.length} rutas) + CSS inlineado.`)
+  writeR15Pages(base)
+  console.log(`[prerender] ${count} páginas generadas (${LOCALES.length} idiomas × ${ROUTES.length} rutas), 2 formularios R15 + CSS inlineado.`)
 }
 
 main()
