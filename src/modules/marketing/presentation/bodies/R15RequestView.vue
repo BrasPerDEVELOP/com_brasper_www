@@ -15,23 +15,43 @@
 
         <section class="r15-content" aria-labelledby="r15-title">
           <h1 id="r15-title">{{ copy.title }}</h1>
-          <p class="r15-intro">{{ copy.intro }}</p>
+          <p v-if="formVisible" class="r15-intro">{{ copy.intro }}</p>
 
           <div class="r15-form-card">
-            <h2 id="r15-form-title" tabindex="-1">{{ copy.formTitle }}</h2>
-            <p v-if="!invitationToken" id="r15-invitation" class="r15-notice">{{ copy.invitation }}</p>
+            <h2 id="r15-form-title" tabindex="-1">{{ panelTitle }}</h2>
+            <p
+              v-if="notice"
+              id="r15-invitation"
+              ref="invitationNotice"
+              class="r15-notice"
+              :data-result="hasReceipt ? 'success' : undefined"
+              role="status"
+              tabindex="-1"
+            >
+              {{ notice }}
+            </p>
+            <button
+              v-if="canRetry"
+              ref="retryButton"
+              class="r15-secondary"
+              type="button"
+              @click="retryVerification"
+            >
+              {{ copy.retryVerification }}
+            </button>
             <p id="r15-privacy" class="r15-hint r15-privacy">
               {{ copy.privacyPurpose }}
               <a v-if="privacyUrl" :href="privacyUrl" target="_blank" rel="noopener noreferrer">{{ copy.privacyLink }}</a>
             </p>
             <form
+              v-if="formVisible"
               ref="formElement"
               novalidate
-              :aria-busy="sending"
-              :aria-describedby="!invitationToken ? 'r15-invitation' : undefined"
+              :aria-busy="sending || state === 'checking'"
+              :aria-describedby="notice ? 'r15-invitation' : undefined"
               @submit.prevent="submit"
             >
-              <fieldset v-if="!completed" :disabled="disabled" aria-labelledby="r15-form-title">
+              <fieldset :disabled="disabled" aria-labelledby="r15-form-title">
                 <p class="r15-required">{{ copy.required }}</p>
                 <div class="r15-fields">
                   <div>
@@ -135,7 +155,7 @@
                 <p class="r15-hint r15-eligibility">{{ copy.eligibility }}</p>
                 <button class="r15-submit" type="submit">{{ sending ? copy.sending : copy.send }}</button>
               </fieldset>
-              <p v-if="feedback" ref="feedbackElement" class="r15-feedback" :data-result="completed ? 'success' : 'error'" role="status" tabindex="-1">
+              <p v-if="feedback" ref="feedbackElement" class="r15-feedback" data-result="error" role="status" tabindex="-1">
                 {{ feedback }}
               </p>
             </form>
@@ -146,11 +166,24 @@
       </main>
       <footer class="r15-footer">© 2026 Brasper Transferencias</footer>
     </div>
+    <dialog
+      ref="confirmation"
+      class="r15-dialog"
+      aria-labelledby="r15-confirmation-title"
+      aria-describedby="r15-confirmation-description"
+      @close="restoreConfirmationFocus"
+    >
+      <h2 id="r15-confirmation-title">{{ copy.thankYou }}</h2>
+      <p id="r15-confirmation-description">{{ copy.accepted }}</p>
+      <form method="dialog">
+        <button class="r15-submit" autofocus>{{ copy.close }}</button>
+      </form>
+    </dialog>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, reactive, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { Domain } from '@/interface/infrastructure/services'
 import { useSeo } from '@/interface/presentation/composables/useSeo'
@@ -164,55 +197,196 @@ import footerPt from '@/assets/images/r15/pie_PT.webp'
 import { r15Copy } from './r15Copy'
 
 const { campaignLocale } = defineProps<{ campaignLocale: 'es' | 'pt-BR' }>()
-const copy = r15Copy[campaignLocale]
+const copy = computed(() => r15Copy[campaignLocale])
 const route = useRoute()
 const invitationToken = computed(() => typeof route.query.t === 'string' ? route.query.t.trim() : '')
-const settings = campaignLocale === 'es' ? import.meta.env.VITE_R15_PRIVACY_URL_ES : import.meta.env.VITE_R15_PRIVACY_URL_PT
-
-let privacyUrl = ''
-if (settings?.trim()) {
+const privacyUrl = computed(() => {
+  const settings = campaignLocale === 'es' ? import.meta.env.VITE_R15_PRIVACY_URL_ES : import.meta.env.VITE_R15_PRIVACY_URL_PT
   try {
-    const url = new URL(settings.trim())
-    if (url.protocol === 'https:' && !url.username && !url.password) privacyUrl = url.href
+    const url = new URL(settings?.trim() ?? '')
+    return url.protocol === 'https:' && !url.username && !url.password ? url.href : ''
   } catch {
-    // Mostrar el aviso de la campaña aunque falte configurar una URL válida.
+    return ''
+  }
+})
+
+useSeo(computed(() => ({
+  title: copy.value.seoTitle,
+  description: copy.value.intro,
+  image: campaignLocale === 'es' ? headerEs : headerPt,
+  robots: 'noindex,nofollow,noarchive'
+})))
+
+type InvitationState =
+  | 'missing' | 'checking' | 'ready' | 'test-ready'
+  | 'received' | 'test-received' | 'invalid' | 'conflict'
+  | 'verify-unavailable' | 'verify-limited' | 'submit-unconfirmed'
+
+function initialForm() {
+  return {
+    full_name: '',
+    email: '',
+    whatsapp_country_code: campaignLocale === 'es' ? '+51' : '+55',
+    whatsapp_number: '',
+    nationality: '',
+    privacy_consent: false,
+    marketing_optin: false
   }
 }
 
-useSeo({
-  title: copy.seoTitle,
-  description: copy.intro,
-  image: campaignLocale === 'es' ? headerEs : headerPt,
-  robots: 'noindex,nofollow,noarchive'
-})
-
-const form = reactive({
-  full_name: '',
-  email: '',
-  whatsapp_country_code: campaignLocale === 'es' ? '+51' : '+55',
-  whatsapp_number: '',
-  nationality: '',
-  privacy_consent: false,
-  marketing_optin: false
-})
+const form = reactive(initialForm())
 type Field = keyof typeof form
 const fields = Object.keys(form) as Field[]
 const errors = ref<Partial<Record<Field, string>>>({})
 const formElement = ref<HTMLFormElement>()
 const feedbackElement = ref<HTMLElement>()
+const invitationNotice = ref<HTMLElement>()
+const retryButton = ref<HTMLButtonElement>()
+const confirmation = ref<HTMLDialogElement>()
+const state = ref<InvitationState>('missing')
 const feedback = ref('')
 const sending = ref(false)
-const completed = ref(false)
-const invalidInvitation = ref(false)
-const disabled = computed(() => !invitationToken.value || invalidInvitation.value || sending.value)
+
+let verification: AbortController | undefined
+let submission: AbortController | undefined
+
+const hasReceipt = computed(() => state.value === 'received' || state.value === 'test-received')
+const formVisible = computed(() => !hasReceipt.value && state.value !== 'invalid' && state.value !== 'conflict')
+const disabled = computed(() => sending.value || (state.value !== 'ready' && state.value !== 'test-ready'))
+const canRetry = computed(() => ['verify-unavailable', 'verify-limited', 'submit-unconfirmed'].includes(state.value))
+const panelTitle = computed(() => {
+  if (state.value === 'received') return copy.value.receivedTitle
+  if (state.value === 'test-received') return copy.value.testReceivedTitle
+  return copy.value.formTitle
+})
+const notice = computed(() => ({
+  missing: copy.value.invitation,
+  checking: copy.value.checkingInvitation,
+  ready: '',
+  'test-ready': copy.value.testInvitation,
+  received: copy.value.accepted,
+  'test-received': copy.value.testAccepted,
+  invalid: copy.value.invalidInvitation,
+  conflict: copy.value.conflict,
+  'verify-unavailable': copy.value.verificationUnavailable,
+  'verify-limited': copy.value.verificationLimited,
+  'submit-unconfirmed': copy.value.unavailable
+})[state.value])
 const isPeruvianNumber = computed(() => form.whatsapp_country_code === '+51')
-const phoneHint = computed(() => isPeruvianNumber.value ? copy.phonePe : copy.phoneBr)
+const phoneHint = computed(() => isPeruvianNumber.value ? copy.value.phonePe : copy.value.phoneBr)
+
+async function postR15(
+  resource: 'status' | 'requests',
+  payload: Record<string, unknown>,
+  controller: AbortController
+) {
+  const timeout = window.setTimeout(() => controller.abort(), 20000)
+  try {
+    const response = await fetch(Domain.apiUrl('marketing/r15/' + resource), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'omit',
+      referrerPolicy: 'no-referrer',
+      redirect: 'error',
+      signal: controller.signal,
+      body: JSON.stringify(payload)
+    })
+    const json: unknown = response.ok || response.status === 422
+      ? await response.json().catch(() => null)
+      : null
+    const data = json && typeof json === 'object' && !Array.isArray(json)
+      ? json as Record<string, unknown>
+      : null
+    return { ok: response.ok, status: response.status, data }
+  } finally {
+    window.clearTimeout(timeout)
+  }
+}
+
+async function verifyInvitation() {
+  verification?.abort()
+  verification = undefined
+  const token = invitationToken.value
+  if (!token) {
+    state.value = 'missing'
+    return false
+  }
+
+  state.value = 'checking'
+  const controller = new AbortController()
+  verification = controller
+  try {
+    const result = await postR15('status', {
+      locale: campaignLocale,
+      secure_campaign_token: token
+    }, controller)
+    if (verification !== controller) return false
+
+    if (result.status === 400 || result.status === 403 || result.status === 422) {
+      state.value = 'invalid'
+    } else if (result.status === 429) {
+      state.value = 'verify-limited'
+    } else if (
+      result.ok &&
+      typeof result.data?.submitted === 'boolean' &&
+      typeof result.data.test === 'boolean' &&
+      !(result.data.submitted && result.data.test)
+    ) {
+      state.value = result.data.test ? 'test-ready' : result.data.submitted ? 'received' : 'ready'
+    } else {
+      state.value = 'verify-unavailable'
+    }
+  } catch {
+    if (verification !== controller) return false
+    state.value = 'verify-unavailable'
+  } finally {
+    if (verification === controller) verification = undefined
+  }
+  return true
+}
+
+async function retryVerification() {
+  if (!canRetry.value) return
+  if (!await verifyInvitation()) return
+  await nextTick()
+  const target = disabled.value
+    ? retryButton.value ?? invitationNotice.value
+    : formElement.value?.querySelector<HTMLElement>('#r15-full-name')
+  target?.focus()
+}
+
+function cancelRequests() {
+  verification?.abort()
+  submission?.abort()
+  verification = undefined
+  submission = undefined
+}
+
+watch([invitationToken, () => campaignLocale], () => {
+  cancelRequests()
+  confirmation.value?.close()
+  Object.assign(form, initialForm())
+  errors.value = {}
+  feedback.value = ''
+  sending.value = false
+  void verifyInvitation()
+}, { immediate: true })
+
+function recheckRestoredPage(event: PageTransitionEvent) {
+  if (event.persisted && !sending.value && !confirmation.value?.open) void verifyInvitation()
+}
+
+onMounted(() => window.addEventListener('pageshow', recheckRestoredPage))
+onBeforeUnmount(() => {
+  window.removeEventListener('pageshow', recheckRestoredPage)
+  cancelRequests()
+})
 
 function fieldState(field: Field, hint?: string) {
   const invalid = Boolean(errors.value[field])
   return {
     'aria-invalid': invalid || undefined,
-    'aria-describedby': [hint, invalid && `r15-error-${field}`].filter(Boolean).join(' ') || undefined
+    'aria-describedby': [hint, invalid && 'r15-error-' + field].filter(Boolean).join(' ') || undefined
   }
 }
 
@@ -222,83 +396,91 @@ async function focusFeedback() {
   target?.focus()
 }
 
+function restoreConfirmationFocus() {
+  if (state.value === 'received') invitationNotice.value?.focus()
+}
+
 function assignApiFieldErrors(body: unknown) {
   if (!body || typeof body !== 'object' || !('detail' in body) || !Array.isArray(body.detail)) return
   for (const issue of body.detail) {
     if (!issue || !Array.isArray(issue.loc)) continue
     const field = fields.find((name) => issue.loc.includes(name))
-    if (field) errors.value[field] = field === 'whatsapp_number' ? phoneHint.value : copy.fieldErrors[field]
+    if (field) errors.value[field] = field === 'whatsapp_number' ? phoneHint.value : copy.value.fieldErrors[field]
   }
 }
 
 async function submit() {
-  if (disabled.value || completed.value) return
+  if (disabled.value) return
   feedback.value = ''
   const issues: Partial<Record<Field, string>> = {}
   const number = form.whatsapp_number.replace(/[\s()-]/g, '')
   const phonePattern = isPeruvianNumber.value ? /^9[0-9]{8}$/ : /^[1-9][0-9]9[0-9]{8}$/
   const email = formElement.value?.querySelector<HTMLInputElement>('#r15-email')
-  if (form.full_name.length < 3) issues.full_name = copy.fieldErrors.full_name
-  if (!form.email || !email?.validity.valid) issues.email = copy.fieldErrors.email
+  if (form.full_name.length < 3) issues.full_name = copy.value.fieldErrors.full_name
+  if (!form.email || !email?.validity.valid) issues.email = copy.value.fieldErrors.email
   if (!phonePattern.test(number)) issues.whatsapp_number = phoneHint.value
-  if (!['PE', 'BR'].includes(form.nationality)) issues.nationality = copy.fieldErrors.nationality
-  if (!form.privacy_consent) issues.privacy_consent = copy.fieldErrors.privacy_consent
+  if (!['PE', 'BR'].includes(form.nationality)) issues.nationality = copy.value.fieldErrors.nationality
+  if (!form.privacy_consent) issues.privacy_consent = copy.value.fieldErrors.privacy_consent
   errors.value = issues
 
   if (Object.keys(issues).length > 0) {
-    feedback.value = copy.checkFields
+    feedback.value = copy.value.checkFields
     await focusFeedback()
     return
   }
 
-  sending.value = true
+  const token = invitationToken.value
+  const locale = campaignLocale
   const controller = new AbortController()
-  const timeout = window.setTimeout(() => controller.abort(), 20000)
+  submission = controller
+  sending.value = true
+  let openConfirmation = false
   try {
-    const response = await fetch(Domain.apiUrl('marketing/r15/requests'), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'omit',
-      referrerPolicy: 'no-referrer',
-      redirect: 'error',
-      signal: controller.signal,
-      body: JSON.stringify({
-        ...form,
-        whatsapp_number: number,
-        campaign: 'BRASPER_R15_2026',
-        locale: campaignLocale,
-        secure_campaign_token: invitationToken.value
-      })
-    })
+    const result = await postR15('requests', {
+      ...form,
+      whatsapp_number: number,
+      campaign: 'BRASPER_R15_2026',
+      locale,
+      secure_campaign_token: token
+    }, controller)
+    if (submission !== controller) return
 
-    if (response.ok) {
-      const result = await response.json()
-      if (result?.accepted !== true || typeof result.test !== 'boolean') {
-        feedback.value = copy.unavailable
-      } else {
-        completed.value = true
-        feedback.value = result.test ? copy.testAccepted : copy.accepted
-      }
-    } else if (response.status === 400 || response.status === 403) {
-      invalidInvitation.value = true
-      feedback.value = copy.invalidInvitation
-    } else if (response.status === 409) {
-      feedback.value = copy.conflict
-    } else if (response.status === 422) {
-      assignApiFieldErrors(await response.json().catch(() => null))
-      feedback.value = copy.checkFields
-    } else if (response.status === 429) {
-      feedback.value = copy.rateLimited
+    if (result.ok && result.data?.accepted === true && typeof result.data.test === 'boolean') {
+      state.value = result.data.test ? 'test-received' : 'received'
+      openConfirmation = !result.data.test
+      Object.assign(form, initialForm())
+    } else if (result.status === 400 || result.status === 403) {
+      state.value = 'invalid'
+    } else if (result.status === 409) {
+      state.value = 'conflict'
+    } else if (result.status === 422) {
+      assignApiFieldErrors(result.data)
+      feedback.value = copy.value.checkFields
+    } else if (result.status === 429) {
+      state.value = 'verify-limited'
     } else {
-      feedback.value = copy.unavailable
+      state.value = 'submit-unconfirmed'
     }
   } catch {
-    feedback.value = copy.unavailable
+    if (submission !== controller) return
+    state.value = 'submit-unconfirmed'
   } finally {
-    window.clearTimeout(timeout)
-    sending.value = false
+    if (submission === controller) {
+      submission = undefined
+      sending.value = false
+    }
   }
-  await focusFeedback()
+
+  await nextTick()
+  if (token !== invitationToken.value || locale !== campaignLocale) return
+  const dialog = confirmation.value
+  if (openConfirmation && state.value === 'received' && dialog?.showModal) {
+    dialog.showModal()
+  } else if (feedback.value) {
+    await focusFeedback()
+  } else {
+    invitationNotice.value?.focus()
+  }
 }
 </script>
 
@@ -407,7 +589,7 @@ async function submit() {
   color: #8c2421;
 }
 
-.r15-feedback[data-result="success"] {
+.r15-notice[data-result="success"] {
   border-color: #b9ddcd;
   background: #edf9f2;
   color: #18543a;
@@ -558,6 +740,50 @@ async function submit() {
   clip-path: inset(50%);
 }
 
+.r15-dialog {
+  position: fixed;
+  inset: 0;
+  width: min(26rem, calc(100% - 32px));
+  max-height: calc(100% - 32px);
+  margin: auto;
+  padding: clamp(20px, 5vw, 28px);
+  overflow: auto;
+  border: 1px solid #cfdff2;
+  border-radius: 14px;
+  background: #fff;
+  color: #183454;
+  font: inherit;
+}
+
+.r15-dialog::backdrop { background: rgb(16 43 78 / 0.38); }
+
+.r15-dialog h2 {
+  color: #103a79;
+  font-size: clamp(1.25rem, 4vw, 1.5rem);
+  font-weight: 760;
+  line-height: 1.2;
+  text-wrap: balance;
+}
+
+.r15-dialog p { margin-top: 10px; }
+
+.r15-dialog form { display: flex; justify-content: flex-end; }
+
+.r15-secondary {
+  min-height: 44px;
+  margin-top: 14px;
+  padding: 8px 14px;
+  border: 1px solid #7898bc;
+  border-radius: 8px;
+  background: #fff;
+  color: #103a79;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.r15-secondary:hover { background: #edf5ff; }
+
+.r15-dialog .r15-submit { width: auto; min-width: 92px; }
 @media (max-width: 639px) {
   .r15-page { padding: 0; }
   .r15-shell { border: 0; border-radius: 0; }
